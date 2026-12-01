@@ -1,0 +1,9 @@
+{
+  "model": "openai/clip-vit-base-patch32",
+  "images": 2000,
+  "zero_shot_acc_single_prompt": 0.882,
+  "zero_shot_acc_prompt_ensemble": 0.8885,
+  "text_to_image_precision_at_10": 1.0,
+  "images_per_second": 12.0,
+  "device": "cpu"
+}
