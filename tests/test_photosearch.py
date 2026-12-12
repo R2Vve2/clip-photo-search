@@ -100,3 +100,21 @@ def test_cli(photos, capsys):
     main(["--model", "toy", "search", str(photos), "yellow", "-k", "1"])
     out = capsys.readouterr().out
     assert "trip/yellow.png" in out and "index: 5 photos" in out
+
+
+def test_duplicates_need_matching_pixels_not_just_content(tmp_path):
+    """Two images with the same content embedding but different pixels (like a dark and a light
+    variant of one wallpaper) are not copies; a re-saved smaller copy is."""
+    def halves(path, left, right, size=(64, 48)):
+        arr = np.zeros((size[1], size[0], 3), np.uint8)
+        arr[:, : size[0] // 2], arr[:, size[0] // 2:] = left, right
+        Image.fromarray(arr).save(path)
+
+    halves(tmp_path / "a.png", (230, 20, 20), (20, 20, 230))
+    halves(tmp_path / "a_variant.png", (20, 20, 230), (230, 20, 20))  # same mean colour, swapped
+    Image.open(tmp_path / "a.png").resize((32, 24)).save(tmp_path / "a_small.jpg", quality=80)
+    idx = PhotoIndex(tmp_path, ColorEmbedder())
+    idx.update()
+    assert idx.vectors[idx.paths.index("a.png")] @ idx.vectors[idx.paths.index("a_variant.png")] > 0.999
+    assert [sorted(g) for g in idx.duplicates(0.99)] == [["a.png", "a_small.jpg"]]
+    assert sorted(idx.duplicates(0.99, max_pixel_diff=None)[0]) == ["a.png", "a_small.jpg", "a_variant.png"]

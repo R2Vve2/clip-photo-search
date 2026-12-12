@@ -10,6 +10,7 @@ dependencies = ["numpy>=1.24", "pillow>=10", "fastapi>=0.110", "uvicorn>=0.29"]
 
 [project.optional-dependencies]
 clip = ["torch>=2.2", "transformers>=4.40"]
+multilingual = ["torch>=2.2", "transformers>=4.40", "sentence-transformers>=3"]
 dev = ["pytest>=8", "ruff>=0.5", "httpx>=0.27"]
 bench = ["pyarrow>=14", "httpx>=0.27"]
 

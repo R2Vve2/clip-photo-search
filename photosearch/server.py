@@ -72,8 +72,9 @@ def create_app(index: PhotoIndex | None = None) -> FastAPI:
             raise HTTPException(404, "not in index") from e
 
     @app.get("/duplicates")
-    def duplicates(threshold: float = Query(0.95, ge=0.5, le=1.0)):
-        return index.duplicates(threshold)
+    def duplicates(threshold: float = Query(0.95, ge=0.5, le=1.0),
+                   max_pixel_diff: float = Query(0.03, ge=0.0, le=1.0)):
+        return index.duplicates(threshold, None if max_pixel_diff >= 1 else max_pixel_diff)
 
     @app.post("/reindex")
     def reindex():

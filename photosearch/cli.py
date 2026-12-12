@@ -11,7 +11,9 @@ from .index import PhotoIndex
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="photosearch", description="Semantic search over your photo folders with CLIP")
-    p.add_argument("--model", default="clip", help="'clip' (default), a HF CLIP model id, or 'toy'")
+    p.add_argument("--model", default="clip",
+                   help="'clip' (default, English queries), 'clip-multilingual' (Arabic and 50+ languages, "
+                        "same index), a HF CLIP model id, or 'toy'")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("index", "search", "similar", "dupes", "tag"):
         s = sub.add_parser(name)
@@ -24,6 +26,8 @@ def main(argv=None):
             s.add_argument("-k", type=int, default=10)
         if name == "dupes":
             s.add_argument("--threshold", type=float, default=0.95)
+            s.add_argument("--max-pixel-diff", type=float, default=0.03,
+                           help="pixel check for true copies; pass 1 to group by content only (bursts, variants)")
         if name == "tag":
             s.add_argument("--labels", required=True, help="comma-separated, e.g. 'beach,food,dog,document'")
             s.add_argument("--out", default=None)
@@ -40,7 +44,7 @@ def main(argv=None):
         for r in idx.search_image(a.image, a.k):
             print(f"{r['score']:.3f}  {r['path']}")
     elif a.cmd == "dupes":
-        for g in idx.duplicates(a.threshold):
+        for g in idx.duplicates(a.threshold, None if a.max_pixel_diff >= 1 else a.max_pixel_diff):
             print(" == ".join(g))
     elif a.cmd == "tag":
         tags = idx.tag([t.strip() for t in a.labels.split(",") if t.strip()])

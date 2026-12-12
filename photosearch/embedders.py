@@ -43,9 +43,17 @@ def load_rgb(path: Path) -> Image.Image:
     return img.convert("RGB")
 
 
+MULTILINGUAL_TEXT = "sentence-transformers/clip-ViT-B-32-multilingual-v1"
+
+
 class ClipEmbedder:
+    """`text_model` swaps in a different text encoder that was trained to land in the same space as
+    this image encoder, e.g. MULTILINGUAL_TEXT (Arabic, French, German, ... 50+ languages), which was
+    distilled from openai/clip-vit-base-patch32's text tower. Image embeddings, and therefore an
+    existing index, are unchanged."""
+
     def __init__(self, model_name: str = "openai/clip-vit-base-patch32", device: str | None = None,
-                 batch_size: int = 32):
+                 batch_size: int = 32, text_model: str | None = None):
         import torch
         from transformers import CLIPModel, CLIPProcessor
 
@@ -55,6 +63,11 @@ class ClipEmbedder:
         self.processor = CLIPProcessor.from_pretrained(model_name)
         self.dim = self.model.config.projection_dim
         self.name, self.batch_size = model_name, batch_size
+        self.text_encoder = None
+        if text_model:
+            from sentence_transformers import SentenceTransformer
+
+            self.text_encoder = SentenceTransformer(text_model, device=self.device)
 
     def embed_images(self, paths: list[Path]) -> np.ndarray:
         out = []
@@ -67,6 +80,8 @@ class ClipEmbedder:
         return _normalize(np.concatenate(out)) if out else np.zeros((0, self.dim), np.float32)
 
     def embed_texts(self, texts: list[str]) -> np.ndarray:
+        if self.text_encoder is not None:
+            return _normalize(np.asarray(self.text_encoder.encode(texts), dtype=np.float32))
         inputs = self.processor(text=texts, return_tensors="pt", padding=True, truncation=True).to(self.device)
         with self.torch.no_grad():
             feats = _features(self.model.get_text_features(**inputs))
@@ -106,4 +121,6 @@ def get_embedder(name: str = "clip") -> Embedder:
         return ColorEmbedder()
     if name == "clip":
         return ClipEmbedder()
+    if name == "clip-multilingual":  # same image space, text queries in 50+ languages incl. Arabic
+        return ClipEmbedder(text_model=MULTILINGUAL_TEXT)
     return ClipEmbedder(name)

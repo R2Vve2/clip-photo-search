@@ -12,8 +12,9 @@ import time
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
-from .embedders import PROMPT_TEMPLATES, Embedder
+from .embedders import PROMPT_TEMPLATES, Embedder, load_rgb
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
 
@@ -107,10 +108,32 @@ class PhotoIndex:
             return self._top(self.vectors[i], k, exclude=i)
         return self._top(self.embedder.embed_images([p])[0], k)
 
-    def duplicates(self, threshold: float = 0.95) -> list[list[str]]:
-        """Group near-duplicates (bursts, resized copies, WhatsApp re-saves) with union-find."""
+    def _thumb(self, rel: str, cache: dict) -> np.ndarray | None:
+        if rel not in cache:
+            try:
+                img = load_rgb(self.root / rel).resize((32, 32), Image.BILINEAR)
+                cache[rel] = np.asarray(img, dtype=np.float32) / 255.0
+            except Exception:  # noqa: BLE001 - deleted or unreadable since indexing
+                cache[rel] = None
+        return cache[rel]
+
+    def duplicates(self, threshold: float = 0.95, max_pixel_diff: float | None = 0.03) -> list[list[str]]:
+        """Group copies of the same photo (resized, re-compressed, WhatsApp re-saves) with union-find.
+
+        CLIP similarity alone measures *content*: two colour variants of one design, or a dark and
+        a light version of a wallpaper, can score higher (0.98+) than a real re-saved copy (0.96).
+        So a candidate pair must also look the same pixel by pixel: the mean absolute difference of
+        32x32 thumbnails must be <= max_pixel_diff (copies measure ~0.001, variants 0.06+).
+        Pass max_pixel_diff=None to group by content only (bursts, edits, variants)."""
         n = len(self.paths)
         parent = list(range(n))
+        thumbs: dict[str, np.ndarray | None] = {}
+
+        def same_pixels(i: int, j: int) -> bool:
+            if max_pixel_diff is None:
+                return True
+            a, b = self._thumb(self.paths[i], thumbs), self._thumb(self.paths[j], thumbs)
+            return a is not None and b is not None and float(np.abs(a - b).mean()) <= max_pixel_diff
 
         def find(x):
             while parent[x] != x:
@@ -122,7 +145,7 @@ class PhotoIndex:
             sims = self.vectors[start:start + 1024] @ self.vectors.T
             for a, b in zip(*np.where(sims >= threshold), strict=True):
                 i = start + int(a)
-                if i < b:
+                if i < b and same_pixels(i, int(b)):
                     parent[find(i)] = find(int(b))
         groups: dict[int, list[str]] = {}
         for i in range(n):
